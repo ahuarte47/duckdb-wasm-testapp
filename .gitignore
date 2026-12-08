@@ -12,6 +12,7 @@
 
 # testing
 /coverage
+/initial-azure-query.sql
 
 # next.js
 /.next/
