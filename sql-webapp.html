@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DuckDB WASM</title>
+    <script>
+        document.documentElement.dataset.theme =
+            window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    </script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.20/lib/codemirror.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.20/theme/dracula.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="./sql-webapp.css" />
+</head>
+
+<body>
+    <header>
+        <h1>DuckDB WASM</h1>
+        <span class="badge" id="version-badge">loading…</span>
+        <a class="github-link" href="https://github.com/ahuarte47/duckdb-wasm-testapp"
+            target="_blank" rel="noopener noreferrer" aria-label="View this project on GitHub"
+            title="View this project on GitHub">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.11.82-.26.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61-.546-1.387-1.333-1.756-1.333-1.756-1.09-.745.083-.73.083-.73 1.205.084 1.84 1.237 1.84 1.237 1.07 1.835 2.807 1.305 3.492.998.108-.776.418-1.305.762-1.605-2.665-.304-5.466-1.334-5.466-5.93 0-1.31.469-2.381 1.235-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.12 3.176.77.84 1.233 1.91 1.233 3.22 0 4.61-2.807 5.625-5.479 5.922.43.372.814 1.103.814 2.222 0 1.604-.015 2.897-.015 3.292 0 .322.216.694.825.576A12.004 12.004 0 0 0 12 .297" />
+            </svg>
+        </a>
+        <button id="theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false" class="theme-toggle">
+            <svg id="theme-moon-icon" class="theme-icon theme-moon-icon" viewBox="0 0 24 24"
+                aria-hidden="true">
+                <path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" />
+            </svg>
+            <svg id="theme-sun-icon" class="theme-icon theme-sun-icon" viewBox="0 0 24 24"
+                aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+            </svg>
+            <span id="theme-toggle-label">Dark mode</span>
+        </button>
+    </header>
+
+    <main class="workspace">
+        <section class="editor-panel" aria-label="SQL editor">
+            <div class="editor-toolbar">
+                <label id="status" for="sql-editor" aria-live="polite" class="status">
+                    <span class="spinner" aria-hidden="true"></span> Initializing DuckDB…
+                </label>
+                <div class="toolbar-actions">
+                    <span class="shortcut-hint">Ctrl + Enter to run</span>
+                    <button id="execute-button" type="button" disabled class="execute-button">Run SQL</button>
+                    <div class="query-duration">
+                        <label for="query-duration">Time</label>
+                        <input id="query-duration" type="text" value="—" readonly aria-label="Query execution time" class="query-duration-input">
+                    </div>
+                </div>
+            </div>
+            <textarea id="sql-editor" aria-label="SQL query" spellcheck="false" disabled></textarea>
+        </section>
+        <div id="panel-splitter" role="separator" aria-label="Resize SQL editor and results panels"
+            aria-orientation="horizontal" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50" tabindex="0" class="panel-splitter"></div>
+        <section id="result" aria-label="Query results" class="result-panel">
+            <div class="result-toolbar">
+                <button id="toggle-results-size-button" type="button" aria-controls="result"
+                    aria-expanded="false" class="toggle-results-size-button">
+                    <svg id="expand-results-icon" class="toolbar-button-icon expand-results-icon"
+                        viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M8 3H3v5m0-5 7 7m6-7h5v5m0-5-7 7M8 21H3v-5m0 5 7-7m6 7h5v-5m0 5-7-7" />
+                    </svg>
+                    <svg id="restore-results-icon" class="toolbar-button-icon restore-results-icon"
+                        viewBox="0 0 24 24" aria-hidden="true" hidden>
+                        <path d="M8 3v5H3m0 0 7 7m6-12v5h5m0 0-7 7M8 21v-5H3m0 0 7-7m6 12v-5h5m0 0-7-7" />
+                    </svg>
+                    <span id="toggle-results-size-label">Expand results</span>
+                </button>
+                <button id="view-map-button" type="button" aria-controls="map-container" aria-expanded="false"
+                    hidden class="view-map-button">
+                    <svg class="toolbar-button-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z" />
+                        <path d="M9 3v15m6-12v15" />
+                    </svg>
+                    <span id="view-map-button-label">View map</span>
+                </button>
+                <button id="export-csv-button" type="button" disabled class="export-csv-button">
+                    <svg class="toolbar-button-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 3v12m-4-4 4 4 4-4" />
+                        <path d="M5 17v4h14v-4" />
+                    </svg>
+                    <span>Export CSV</span>
+                </button>
+            </div>
+            <div class="results-layout">
+                <div id="result-content" aria-live="polite" class="result-content"></div>
+                <div id="results-splitter" role="separator" aria-label="Resize results and map panels"
+                    aria-orientation="vertical" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"
+                    tabindex="0" hidden class="results-splitter"></div>
+                <div id="map-container" hidden class="map-container"></div>
+            </div>
+        </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.20/lib/codemirror.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.20/mode/sql/sql.min.js"></script>
+    <script type="module">
+        /**
+         * Load the DuckDB WASM bundle and initialize the database.
+         *
+         * Check the available bundles at:
+         * https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.33.1-dev127.0/
+         */
+        import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.33.1-dev127.0/+esm";
+
+        // Utility functions.
+
+        const status = document.getElementById('status');
+        const resultContent = document.getElementById('result-content');
+        const versionBadge = document.getElementById('version-badge');
+        const themeToggle = document.getElementById('theme-toggle');
+        const themeToggleLabel = document.getElementById('theme-toggle-label');
+        const systemColorScheme = window.matchMedia('(prefers-color-scheme: dark)');
+        const sqlEditorInput = document.getElementById('sql-editor');
+        const executeButton = document.getElementById('execute-button');
+        const exportCsvButton = document.getElementById('export-csv-button');
+        const toggleResultsSizeButton = document.getElementById('toggle-results-size-button');
+        const toggleResultsSizeLabel = document.getElementById('toggle-results-size-label');
+        const expandResultsIcon = document.getElementById('expand-results-icon');
+        const restoreResultsIcon = document.getElementById('restore-results-icon');
+        const viewMapButton = document.getElementById('view-map-button');
+        const viewMapButtonLabel = document.getElementById('view-map-button-label');
+        const mapContainer = document.getElementById('map-container');
+        const resultsLayout = document.querySelector('.results-layout');
+        const resultsSplitter = document.getElementById('results-splitter');
+        const queryDuration = document.getElementById('query-duration');
+        const workspace = document.querySelector('.workspace');
+        const editorSplitter = document.getElementById('panel-splitter');
+        // Preserve the generic SQL vocabulary while adding DuckDB-specific commands.
+        const sqlMode = CodeMirror.resolveMode('text/x-sql');
+        sqlMode.keywords = {
+            ...sqlMode.keywords,
+            copy: true,
+            describe: true,
+            force: true,
+            install: true,
+            load: true,
+            to: true,
+            with: true,
+        };
+        CodeMirror.defineMIME('text/x-duckdb-sql', sqlMode);
+        const sqlEditor = CodeMirror.fromTextArea(sqlEditorInput, {
+            mode: 'text/x-duckdb-sql',
+            theme: systemColorScheme.matches ? 'dracula' : 'default',
+            lineNumbers: true,
+            lineWrapping: false,
+            indentUnit: 4,
+            tabSize: 4,
+            readOnly: true,
+            extraKeys: {
+                'Ctrl-Enter': () => executeSql(),
+                'Cmd-Enter': () => executeSql(),
+            },
+        });
+
+        let manualThemeSelected = false;
+        function setTheme(darkMode) {
+            document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
+            sqlEditor.setOption('theme', darkMode ? 'dracula' : 'default');
+            themeToggleLabel.textContent = darkMode ? 'Light mode' : 'Dark mode';
+            themeToggle.setAttribute('aria-label', `Switch to ${darkMode ? 'light' : 'dark'} mode`);
+            themeToggle.setAttribute('aria-pressed', String(darkMode));
+        }
+
+        setTheme(systemColorScheme.matches);
+        themeToggle.addEventListener('click', () => {
+            manualThemeSelected = true;
+            setTheme(document.documentElement.dataset.theme !== 'dark');
+        });
+        systemColorScheme.addEventListener('change', event => {
+            if (!manualThemeSelected) {
+                setTheme(event.matches);
+            }
+        });
+
+        let conn;
+        let isExecuting = false;
+        let resultsExpanded = false;
+        const RESULT_PAGE_SIZE = 1000;
+        let queryResultData = null;
+        let resultPage = 0;
+        let geometryColumns = [];
+        let rowIdsByObject = new WeakMap();
+        let sortColumn = null;
+        let sortDirection = 1;
+        let mapInstance = null;
+        let mapLayer = null;
+        let mapFeatureLayers = new Map();
+        let mapVisible = false;
+        let mapViewHistory = [];
+        let mapViewHistoryIndex = -1;
+        let navigatingMapHistory = false;
+        let previousMapViewButton = null;
+        let nextMapViewButton = null;
+        let leafletPromise = null;
+        let resizingPointerId = null;
+        let resizingResultsPointerId = null;
+
+        /** Resize the editor/results split while keeping both panels above their minimum height. */
+        function resizePanels(clientY) {
+            const workspaceRect = workspace.getBoundingClientRect();
+            const splitterHeight = editorSplitter.getBoundingClientRect().height;
+            const availableHeight = workspaceRect.height - splitterHeight;
+            const minPanelHeight = 96;
+            const maxEditorHeight = availableHeight - minPanelHeight;
+            if (maxEditorHeight < minPanelHeight) {
+                return;
+            }
+
+            const editorHeight = Math.min(maxEditorHeight, Math.max(minPanelHeight,
+                clientY - workspaceRect.top - splitterHeight / 2));
+            const resultHeight = availableHeight - editorHeight;
+            const editorPercent = Math.round(editorHeight / availableHeight * 100);
+            const minPercent = Math.ceil(minPanelHeight / availableHeight * 100);
+            const maxPercent = Math.floor(maxEditorHeight / availableHeight * 100);
+
+            workspace.style.setProperty('--editor-size', `${editorHeight}px`);
+            editorSplitter.setAttribute('aria-valuemin', String(minPercent));
+            editorSplitter.setAttribute('aria-valuemax', String(maxPercent));
+            editorSplitter.setAttribute('aria-valuenow', String(editorPercent));
+            editorSplitter.setAttribute('aria-valuetext',
+                `Editor ${editorPercent}%, results ${Math.round(resultHeight / availableHeight * 100)}%`);
+        }
+
+        function resetResultsPanelSizes() {
+            resultsLayout.style.removeProperty('--results-table-share');
+            resultsLayout.style.removeProperty('--results-map-share');
+        }
+
+        /** Resize the table/map split and keep the separator's accessible value in sync. */
+        function resizeResultsPanels(clientX) {
+            const layoutRect = resultsLayout.getBoundingClientRect();
+            const splitterWidth = resultsSplitter.getBoundingClientRect().width;
+            const gap = Number.parseFloat(getComputedStyle(resultsLayout).columnGap) || 0;
+            const availableWidth = layoutRect.width - splitterWidth - gap * 2;
+            const minWidth = Math.max(180, availableWidth * 0.2);
+            if (availableWidth < minWidth * 2) {
+                return;
+            }
+
+            const tableWidth = Math.min(
+                availableWidth - minWidth,
+                Math.max(minWidth, clientX - layoutRect.left - gap - splitterWidth / 2)
+            );
+            const tableShare = tableWidth / availableWidth;
+            resultsLayout.style.setProperty('--results-table-share', `${tableShare}fr`);
+            resultsLayout.style.setProperty('--results-map-share', `${1 - tableShare}fr`);
+            resultsSplitter.setAttribute('aria-valuenow', String(Math.round(tableShare * 100)));
+            resultsSplitter.setAttribute('aria-valuetext',
+                `Results table ${Math.round(tableShare * 100)}%, map ${Math.round((1 - tableShare) * 100)}%`);
+        }
+
+        resultsSplitter.addEventListener('pointerdown', event => {
+            if (event.button !== 0) {
+                return;
+            }
+            event.preventDefault();
+            resizingResultsPointerId = event.pointerId;
+            resultsSplitter.setPointerCapture(event.pointerId);
+        });
+        resultsSplitter.addEventListener('pointermove', event => {
+            if (event.pointerId === resizingResultsPointerId) {
+                resizeResultsPanels(event.clientX);
+            }
+        });
+        function stopResultsResize(event) {
+            if (event.pointerId !== resizingResultsPointerId) {
+                return;
+            }
+            resizingResultsPointerId = null;
+            if (resultsSplitter.hasPointerCapture(event.pointerId)) {
+                resultsSplitter.releasePointerCapture(event.pointerId);
+            }
+            mapInstance?.invalidateSize({ pan: false });
+        }
+        resultsSplitter.addEventListener('pointerup', stopResultsResize);
+        resultsSplitter.addEventListener('pointercancel', stopResultsResize);
+        resultsSplitter.addEventListener('keydown', event => {
+            const currentShare = Number(resultsSplitter.getAttribute('aria-valuenow')) / 100 || 0.5;
+            let nextShare = currentShare;
+            if (event.key === 'ArrowLeft') {
+                nextShare -= 0.02;
+            } else if (event.key === 'ArrowRight') {
+                nextShare += 0.02;
+            } else if (event.key === 'Home') {
+                nextShare = 0.2;
+            } else if (event.key === 'End') {
+                nextShare = 0.8;
+            } else {
+                return;
+            }
+            event.preventDefault();
+            const layoutRect = resultsLayout.getBoundingClientRect();
+            const splitterWidth = resultsSplitter.getBoundingClientRect().width;
+            const gap = Number.parseFloat(getComputedStyle(resultsLayout).columnGap) || 0;
+            const availableWidth = layoutRect.width - splitterWidth - gap * 2;
+            resizeResultsPanels(layoutRect.left + gap + availableWidth * nextShare + splitterWidth / 2);
+            mapInstance?.invalidateSize({ pan: false });
+        });
+
+        editorSplitter.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0) {
+                return;
+            }
+            event.preventDefault();
+            resizingPointerId = event.pointerId;
+            editorSplitter.setPointerCapture(event.pointerId);
+        });
+        editorSplitter.addEventListener('pointermove', (event) => {
+            if (event.pointerId === resizingPointerId) {
+                resizePanels(event.clientY);
+            }
+        });
+        editorSplitter.addEventListener('pointerup', (event) => {
+            if (event.pointerId === resizingPointerId) {
+                resizingPointerId = null;
+                editorSplitter.releasePointerCapture(event.pointerId);
+            }
+        });
+        editorSplitter.addEventListener('pointercancel', () => {
+            resizingPointerId = null;
+        });
+        editorSplitter.addEventListener('keydown', (event) => {
+            if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+                return;
+            }
+            event.preventDefault();
+            const editorRect = document.querySelector('.editor-panel').getBoundingClientRect();
+            const workspaceRect = workspace.getBoundingClientRect();
+            const splitterHeight = editorSplitter.getBoundingClientRect().height;
+            const availableHeight = workspaceRect.height - splitterHeight;
+            let editorHeight = editorRect.height;
+            if (event.key === 'ArrowUp') {
+                editorHeight -= 24;
+            } else if (event.key === 'ArrowDown') {
+                editorHeight += 24;
+            } else if (event.key === 'Home') {
+                editorHeight = 96;
+            } else {
+                editorHeight = availableHeight - 96;
+            }
+            resizePanels(workspaceRect.top + editorHeight + splitterHeight / 2);
+        });
+
+        function setStatus(msg) {
+            const spinner = document.createElement('span');
+            spinner.className = 'spinner';
+            spinner.setAttribute('aria-hidden', 'true');
+            status.replaceChildren(spinner, document.createTextNode(` ${msg}`));
+        }
+        function clearStatus() {
+            status.textContent = 'SQL query';
+        }
+        function showError(err) {
+            clearStatus();
+            const errorBox = document.createElement('div');
+            errorBox.className = 'error-box';
+            errorBox.textContent = `Error: ${err?.message ?? String(err)}`;
+            resultContent.replaceChildren(errorBox);
+        }
+
+        /** Execute the editor query and reset map/results state only when a query is submitted. */
+        async function executeSql() {
+            if (!conn || isExecuting) {
+                return;
+            }
+
+            const query = sqlEditor.getValue().trim();
+            if (!query) {
+                setStatus('Enter a SQL query to run.');
+                return;
+            }
+
+            const startTime = performance.now();
+            isExecuting = true;
+            executeButton.disabled = true;
+            exportCsvButton.disabled = true;
+            viewMapButton.disabled = true;
+            viewMapButton.hidden = true;
+            viewMapButtonLabel.textContent = 'View map';
+            viewMapButton.setAttribute('aria-expanded', 'false');
+            mapContainer.hidden = true;
+            resultsSplitter.hidden = true;
+            resultsLayout.classList.remove('map-visible');
+            resetResultsPanelSizes();
+            mapVisible = false;
+            resultContent.hidden = false;
+            queryResultData = null;
+            resultPage = 0;
+            geometryColumns = [];
+            rowIdsByObject = new WeakMap();
+            mapFeatureLayers = new Map();
+            mapViewHistory = [];
+            mapViewHistoryIndex = -1;
+            updateMapHistoryButtons();
+            sortColumn = null;
+            sortDirection = 1;
+            queryDuration.value = 'Running...';
+            resultContent.replaceChildren();
+            setStatus('Executing SQL...');
+
+            try {
+                const result = await conn.query(query);
+                const data = result.toArray();
+                clearStatus();
+                if (!data.length) {
+                    const emptyResult = document.createElement('p');
+                    emptyResult.className = 'empty-result';
+                    emptyResult.textContent = 'Query returned no rows.';
+                    resultContent.replaceChildren(emptyResult);
+                } else {
+                    queryResultData = data;
+                    data.forEach((row, index) => rowIdsByObject.set(row, index));
+                    geometryColumns = getGeometryColumns(result, data);
+                    resultContent.innerHTML = createHtmlTable(data, geometryColumns);
+                    exportCsvButton.disabled = false;
+                    viewMapButton.hidden = geometryColumns.length === 0;
+                    viewMapButton.disabled = geometryColumns.length === 0;
+                }
+            } catch (err) {
+                console.error('Error executing SQL:', err);
+                queryResultData = null;
+                geometryColumns = [];
+                rowIdsByObject = new WeakMap();
+                mapFeatureLayers = new Map();
+                viewMapButton.hidden = true;
+                showError(err);
+            } finally {
+                isExecuting = false;
+                executeButton.disabled = false;
+                viewMapButton.disabled = geometryColumns.length === 0;
+                const elapsedMs = performance.now() - startTime;
+                queryDuration.value = elapsedMs < 1000
+                    ? `${elapsedMs.toFixed(2)} ms`
+                    : `${(elapsedMs / 1000).toFixed(2)} s`;
+                sqlEditor.focus();
+            }
+        }
+
+        class InvalidWkbError extends Error {}
+
+        function toWkbBytes(value) {
+            if (value instanceof ArrayBuffer) {
+                return new Uint8Array(value);
+            }
+            if (ArrayBuffer.isView(value)) {
+                return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+            }
+            return null;
+        }
+
+        /** Decode WKB to GeoJSON coordinates, validating counts before allocating arrays. */
+        function parseWkbGeometry(bytes) {
+            const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            let offset = 0;
+
+            function invalid(message) {
+                throw new InvalidWkbError(message);
+            }
+
+            function readGeometry(depth = 0) {
+                if (depth > 64) {
+                    invalid('WKB geometry nesting is too deep.');
+                }
+                if (offset + 5 > view.byteLength) {
+                    invalid('Truncated WKB header.');
+                }
+                const byteOrder = view.getUint8(offset++);
+                if (byteOrder !== 0 && byteOrder !== 1) {
+                    invalid('Unknown WKB byte order.');
+                }
+                const littleEndian = byteOrder === 1;
+                let geometryType = view.getUint32(offset, littleEndian);
+                offset += 4;
+
+                let hasZ = (geometryType & 0x80000000) !== 0;
+                let hasM = (geometryType & 0x40000000) !== 0;
+                const hasSrid = (geometryType & 0x20000000) !== 0;
+                geometryType &= 0x1fffffff;
+                if (geometryType >= 3000 && geometryType < 4000) {
+                    hasZ = true;
+                    hasM = true;
+                    geometryType -= 3000;
+                } else if (geometryType >= 2000 && geometryType < 3000) {
+                    hasM = true;
+                    geometryType -= 2000;
+                } else if (geometryType >= 1000 && geometryType < 2000) {
+                    hasZ = true;
+                    geometryType -= 1000;
+                }
+                if (hasSrid) {
+                    if (offset + 4 > view.byteLength) {
+                        invalid('Truncated WKB SRID.');
+                    }
+                    offset += 4;
+                }
+                const coordinateSize = 16 + (hasZ ? 8 : 0) + (hasM ? 8 : 0);
+
+                function readCount(minimumElementSize = 1) {
+                    if (offset + 4 > view.byteLength) {
+                        invalid('Truncated WKB count.');
+                    }
+                    const count = view.getUint32(offset, littleEndian);
+                    offset += 4;
+                    const remainingBytes = view.byteLength - offset;
+                    if (count > Math.floor(remainingBytes / minimumElementSize)) {
+                        invalid('WKB count exceeds the remaining data.');
+                    }
+                    return count;
+                }
+
+                function readCoordinate(allowEmpty = false) {
+                    if (offset + coordinateSize > view.byteLength) {
+                        invalid('Truncated WKB coordinate.');
+                    }
+                    const x = view.getFloat64(offset, littleEndian);
+                    const y = view.getFloat64(offset + 8, littleEndian);
+                    // Leaflet uses 2D coordinates, so consume but ignore any Z/M ordinates.
+                    offset += coordinateSize;
+                    if (allowEmpty && Number.isNaN(x) && Number.isNaN(y)) {
+                        return null;
+                    }
+                    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+                        invalid('Invalid WKB coordinate.');
+                    }
+                    return [x, y];
+                }
+
+                switch (geometryType) {
+                case 1:
+                    return { type: 'Point', coordinates: readCoordinate(true) };
+                case 2: {
+                    const count = readCount(coordinateSize);
+                    return { type: 'LineString', coordinates: Array.from({ length: count }, () => readCoordinate()) };
+                }
+                case 3: {
+                    const ringCount = readCount(4);
+                    const coordinates = [];
+                    for (let ring = 0; ring < ringCount; ring++) {
+                        const pointCount = readCount(coordinateSize);
+                        coordinates.push(Array.from({ length: pointCount }, () => readCoordinate()));
+                    }
+                    return { type: 'Polygon', coordinates };
+                }
+                case 4:
+                case 5:
+                case 6: {
+                    const count = readCount(5);
+                    const children = [];
+                    for (let index = 0; index < count; index++) {
+                        children.push(readGeometry(depth + 1));
+                    }
+                    const geometryNames = {
+                        4: ['MultiPoint', 'Point'],
+                        5: ['MultiLineString', 'LineString'],
+                        6: ['MultiPolygon', 'Polygon'],
+                    };
+                    const [type, childType] = geometryNames[geometryType];
+                    if (children.some(child => child.type !== childType)) {
+                        invalid('Unexpected nested WKB geometry type.');
+                    }
+                    return { type, coordinates: children.map(child => child.coordinates).filter(Boolean) };
+                }
+                case 7: {
+                    const count = readCount(5);
+                    const geometries = [];
+                    for (let index = 0; index < count; index++) {
+                        const geometry = readGeometry(depth + 1);
+                        if (geometry.type !== 'Point' || geometry.coordinates !== null) {
+                            geometries.push(geometry);
+                        }
+                    }
+                    return { type: 'GeometryCollection', geometries };
+                }
+                default:
+                    invalid(`Unsupported WKB geometry type: ${geometryType}.`);
+                }
+            }
+
+            const geometry = readGeometry();
+            if (offset !== view.byteLength) {
+                invalid('Unexpected trailing WKB data.');
+            }
+            return geometry;
+        }
+
+        function tryParseWkb(value) {
+            const bytes = toWkbBytes(value);
+            if (!bytes) {
+                return { valid: false, geometry: null };
+            }
+            try {
+                return { valid: true, geometry: parseWkbGeometry(bytes) };
+            } catch (error) {
+                if (error instanceof InvalidWkbError) {
+                    return { valid: false, geometry: null };
+                }
+                throw error;
+            }
+        }
+
+        /** Expose a binary geometry column only if every non-null value contains valid WKB. */
+        function getGeometryColumns(table, data) {
+            const field = table.schema.fields.find(candidate => candidate.name.toLowerCase() === 'geometry');
+            if (!field) {
+                return [];
+            }
+
+            const typeName = String(field.type).toLowerCase();
+            if (!typeName.includes('binary') && !typeName.includes('blob')) {
+                return [];
+            }
+
+            let hasGeometry = false;
+            for (const row of data) {
+                const value = row[field.name];
+                if (value === null || value === undefined) {
+                    continue;
+                }
+                if (!tryParseWkb(value).valid) {
+                    return [];
+                }
+                hasGeometry = true;
+            }
+            return hasGeometry ? [field.name] : [];
+        }
+
+        function formatGeometryValue(value, column) {
+            const parsed = tryParseWkb(value);
+            if (!parsed.valid) {
+                throw new Error(`Could not decode WKB in geometry column "${column}".`);
+            }
+            if (!parsed.geometry || parsed.geometry.coordinates === null) {
+                return 'EMPTY';
+            }
+            return `${parsed.geometry.type} ${JSON.stringify(parsed.geometry.coordinates ?? parsed.geometry.geometries)}`;
+        }
+
+        /** Convert geometry cells into map features while preserving row IDs for table-map links. */
+        function createGeoJsonFromResult() {
+            const columns = Object.keys(queryResultData[0]);
+            const attributeColumns = columns.filter(column => !geometryColumns.includes(column));
+            const features = [];
+
+            for (const row of queryResultData) {
+                const rowId = rowIdsByObject.get(row);
+                const properties = {};
+                for (const column of attributeColumns) {
+                    properties[column] = row[column];
+                }
+                for (const column of geometryColumns) {
+                    const value = row[column];
+                    if (value === null || value === undefined) {
+                        continue;
+                    }
+                    const parsed = tryParseWkb(value);
+                    if (!parsed.valid) {
+                        throw new Error(`Could not decode WKB in geometry column "${column}".`);
+                    }
+                    if (!parsed.geometry || parsed.geometry.coordinates === null) {
+                        continue;
+                    }
+                    const featureProperties = geometryColumns.length > 1
+                        ? { ...properties, 'Geometry column': column }
+                        : properties;
+                    features.push({
+                        type: 'Feature',
+                        id: rowId,
+                        geometry: parsed.geometry,
+                        properties: featureProperties,
+                    });
+                }
+            }
+            return { type: 'FeatureCollection', features };
+        }
+
+        function loadLeaflet() {
+            if (window.L) {
+                return Promise.resolve(window.L);
+            }
+            if (!leafletPromise) {
+                leafletPromise = new Promise((resolve, reject) => {
+                    const script = document.createElement('script');
+                    script.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+                    script.onload = () => {
+                        if (window.L) {
+                            resolve(window.L);
+                        } else {
+                            reject(new Error('Leaflet did not initialize.'));
+                        }
+                    };
+                    script.onerror = () => reject(new Error('Could not load Leaflet.'));
+                    document.head.append(script);
+                }).catch(error => {
+                    leafletPromise = null;
+                    throw error;
+                });
+            }
+            return leafletPromise;
+        }
+
+        function formatFeatureValue(value) {
+            if (value === null || value === undefined) {
+                return 'NULL';
+            }
+            if (typeof value === 'object') {
+                return JSON.stringify(value, (_key, nestedValue) =>
+                    typeof nestedValue === 'bigint' ? nestedValue.toString() : nestedValue);
+            }
+            return String(value);
+        }
+
+        function createFeatureAttributes(properties) {
+            const rows = Object.entries(properties).map(([name, value]) =>
+                `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(formatFeatureValue(value))}</td></tr>`
+            );
+            const emptyRow = '<tr><td colspan="2">No attributes</td></tr>';
+            return '<div class="map-popup"><table class="map-attributes-table"><thead>' +
+                '<tr><th>Attribute</th><th>Value</th></tr></thead><tbody>' +
+                `${rows.join('') || emptyRow}</tbody></table></div>`;
+        }
+
+        function updateMapHistoryButtons() {
+            if (previousMapViewButton) {
+                previousMapViewButton.disabled = mapViewHistoryIndex <= 0;
+            }
+            if (nextMapViewButton) {
+                nextMapViewButton.disabled = mapViewHistoryIndex < 0 ||
+                    mapViewHistoryIndex >= mapViewHistory.length - 1;
+            }
+        }
+
+        /** Record distinct views and discard forward history after a new pan or zoom. */
+        function recordMapView() {
+            if (!mapInstance || navigatingMapHistory) {
+                return;
+            }
+            const center = mapInstance.getCenter();
+            const view = { lat: center.lat, lng: center.lng, zoom: mapInstance.getZoom() };
+            const current = mapViewHistory[mapViewHistoryIndex];
+            if (current && current.zoom === view.zoom &&
+                Math.abs(current.lat - view.lat) < 1e-8 &&
+                Math.abs(current.lng - view.lng) < 1e-8) {
+                return;
+            }
+
+            mapViewHistory = mapViewHistory.slice(0, mapViewHistoryIndex + 1);
+            mapViewHistory.push(view);
+            mapViewHistoryIndex = mapViewHistory.length - 1;
+            updateMapHistoryButtons();
+        }
+
+        function navigateMapHistory(index) {
+            if (!mapInstance || index < 0 || index >= mapViewHistory.length ||
+                index === mapViewHistoryIndex) {
+                return;
+            }
+            const view = mapViewHistory[index];
+            mapViewHistoryIndex = index;
+            navigatingMapHistory = true;
+            try {
+                mapInstance.setView([view.lat, view.lng], view.zoom, { animate: false });
+            } finally {
+                navigatingMapHistory = false;
+            }
+            updateMapHistoryButtons();
+        }
+
+        function zoomToAllFeatures() {
+            if (!mapInstance || !mapLayer) {
+                return;
+            }
+            const bounds = mapLayer.getBounds();
+            if (!bounds.isValid()) {
+                return;
+            }
+            mapInstance.invalidateSize({ pan: false });
+            mapInstance.fitBounds(bounds, { padding: [24, 24], maxZoom: 16, animate: false });
+            recordMapView();
+        }
+
+        async function renderMap() {
+            const featureCollection = createGeoJsonFromResult();
+            const leaflet = await loadLeaflet();
+            mapContainer.hidden = false;
+            resultsSplitter.hidden = false;
+            resultsLayout.classList.add('map-visible');
+            await new Promise(resolve => requestAnimationFrame(resolve));
+
+            if (!mapInstance) {
+                mapInstance = leaflet.map(mapContainer).setView([0, 0], 2);
+                const baseLayers = {
+                    'OpenStreetMap': leaflet.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                        crossOrigin: 'anonymous',
+                        maxZoom: 19,
+                    }),
+                    'Satellite (Esri)': leaflet.tileLayer(
+                        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                            attribution: 'Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+                            crossOrigin: 'anonymous',
+                            maxZoom: 19,
+                        }),
+                };
+                baseLayers.OpenStreetMap.addTo(mapInstance);
+                leaflet.control.layers(baseLayers, null, { collapsed: false }).addTo(mapInstance);
+
+                const navigationControl = leaflet.control({ position: 'topleft' });
+                navigationControl.onAdd = () => {
+                    const container = leaflet.DomUtil.create('div', 'map-navigation-control');
+                    // Font Awesome Free 7.3.1: map, arrow-rotate-left, arrow-rotate-right. Copyright 2026 Fonticons, Inc.
+                    // CC BY 4.0: https://fontawesome.com/license/free. SVG paths embedded with currentColor styling.
+                    const createIcon = (viewBox, path) =>
+                        `<svg viewBox="${viewBox}" aria-hidden="true"><path d="${path}"/></svg>`;
+                    const zoomAllButton = leaflet.DomUtil.create('button', '', container);
+                    zoomAllButton.type = 'button';
+                    zoomAllButton.innerHTML = createIcon(
+                        '0 0 512 512',
+                        'M512 48c0-11.1-5.7-21.4-15.2-27.2s-21.2-6.4-31.1-1.4L349.5 77.5 170.1 17.6c-8.1-2.7-16.8-2.1-24.4 1.7l-128 64C6.8 88.8 0 99.9 0 112L0 464c0 11.1 5.7 21.4 15.2 27.2s21.2 6.4 31.1 1.4l116.1-58.1 179.4 59.8c8.1 2.7 16.8 2.1 24.4-1.7l128-64c10.8-5.4 17.7-16.5 17.7-28.6l0-352zM192 376.9l0-284.5 128 42.7 0 284.5-128-42.7z'
+                    );
+                    zoomAllButton.setAttribute('aria-label', 'Zoom all');
+                    zoomAllButton.title = 'Zoom all';
+                    leaflet.DomEvent.on(zoomAllButton, 'click', zoomToAllFeatures);
+
+                    previousMapViewButton = leaflet.DomUtil.create('button', '', container);
+                    previousMapViewButton.type = 'button';
+                    previousMapViewButton.innerHTML = createIcon(
+                        '0 0 512 512',
+                        'M256 64c-56.8 0-107.9 24.7-143.1 64l47.1 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L32 192c-17.7 0-32-14.3-32-32L0 32C0 14.3 14.3 0 32 0S64 14.3 64 32l0 54.7C110.9 33.6 179.5 0 256 0 397.4 0 512 114.6 512 256S397.4 512 256 512c-87 0-163.9-43.4-210.1-109.7-10.1-14.5-6.6-34.4 7.9-44.6s34.4-6.6 44.6 7.9c34.8 49.8 92.4 82.3 157.6 82.3 106 0 192-86 192-192S362 64 256 64z'
+                    );
+                    previousMapViewButton.setAttribute('aria-label', 'Zoom previous');
+                    previousMapViewButton.title = 'Zoom previous';
+                    leaflet.DomEvent.on(previousMapViewButton, 'click', () =>
+                        navigateMapHistory(mapViewHistoryIndex - 1));
+
+                    nextMapViewButton = leaflet.DomUtil.create('button', '', container);
+                    nextMapViewButton.type = 'button';
+                    nextMapViewButton.innerHTML = createIcon(
+                        '0 0 512 512',
+                        'M436.7 74.7L448 85.4 448 32c0-17.7 14.3-32 32-32s32 14.3 32 32l0 128c0 17.7-14.3 32-32 32l-128 0c-17.7 0-32-14.3-32-32s14.3-32 32-32l47.9 0-7.6-7.2c-.2-.2-.4-.4-.6-.6-75-75-196.5-75-271.5 0s-75 196.5 0 271.5 196.5 75 271.5 0c8.2-8.2 15.5-16.9 21.9-26.1 10.1-14.5 30.1-18 44.6-7.9s18 30.1 7.9 44.6c-8.5 12.2-18.2 23.8-29.1 34.7-100 100-262.1 100-362 0S-25 175 75 75c99.9-99.9 261.7-100 361.7-.3z'
+                    );
+                    nextMapViewButton.setAttribute('aria-label', 'Zoom next');
+                    nextMapViewButton.title = 'Zoom next';
+                    leaflet.DomEvent.on(nextMapViewButton, 'click', () =>
+                        navigateMapHistory(mapViewHistoryIndex + 1));
+
+                    leaflet.DomEvent.disableClickPropagation(container);
+                    leaflet.DomEvent.disableScrollPropagation(container);
+                    updateMapHistoryButtons();
+                    return container;
+                };
+                navigationControl.addTo(mapInstance);
+                mapInstance.on('moveend', recordMapView);
+
+                let coordinatesDisplay;
+                const coordinateControl = leaflet.control({ position: 'bottomleft' });
+                coordinateControl.onAdd = () => {
+                    coordinatesDisplay = leaflet.DomUtil.create('div', 'map-coordinate-control');
+                    coordinatesDisplay.textContent = 'Lat: — · Lon: —';
+                    return coordinatesDisplay;
+                };
+                coordinateControl.addTo(mapInstance);
+                mapInstance.on('mousemove', event => {
+                    coordinatesDisplay.textContent =
+                        `Lat: ${event.latlng.lat.toFixed(6)}° · Lon: ${event.latlng.lng.toFixed(6)}°`;
+                });
+            }
+
+            mapInstance.invalidateSize({ pan: false });
+            if (mapLayer) {
+                mapLayer.remove();
+            }
+            mapFeatureLayers = new Map();
+            mapLayer = leaflet.geoJSON(featureCollection, {
+                style: feature => {
+                    const isPoint = feature.geometry.type === 'Point' || feature.geometry.type === 'MultiPoint';
+                    return {
+                        color: isPoint ? '#ffffff' : '#3388ff',
+                        fillColor: '#3388ff',
+                    };
+                },
+                pointToLayer: (_feature, latlng) => leaflet.circleMarker(latlng, {
+                    radius: 6,
+                    color: '#ffffff',
+                    weight: 2,
+                    fillColor: '#3388ff',
+                    fillOpacity: 0.9,
+                }),
+                onEachFeature: (feature, layer) => {
+                    mapFeatureLayers.set(feature.id, layer);
+                    layer.bindTooltip(createFeatureAttributes(feature.properties), {
+                        className: 'map-feature-tooltip',
+                        direction: 'right',
+                        offset: [24, 0],
+                        opacity: 1,
+                        sticky: true,
+                    });
+                },
+            }).addTo(mapInstance);
+
+            zoomToAllFeatures();
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            mapInstance.invalidateSize({ pan: false });
+        }
+
+        async function toggleMapVisibility() {
+            if (!queryResultData?.length || !geometryColumns.length || isExecuting) {
+                return;
+            }
+            if (mapVisible) {
+                mapContainer.hidden = true;
+                resultsSplitter.hidden = true;
+                resultsLayout.classList.remove('map-visible');
+                resetResultsPanelSizes();
+                mapVisible = false;
+                viewMapButtonLabel.textContent = 'View map';
+                viewMapButton.setAttribute('aria-expanded', 'false');
+                updateGeometryCellHints();
+                return;
+            }
+
+            viewMapButton.disabled = true;
+            try {
+                await renderMap();
+                mapVisible = true;
+                viewMapButtonLabel.textContent = 'Hide map';
+                viewMapButton.setAttribute('aria-expanded', 'true');
+                updateGeometryCellHints();
+                clearStatus();
+            } catch (error) {
+                console.error('Error displaying map:', error);
+                mapContainer.hidden = true;
+                resultsSplitter.hidden = true;
+                resultsLayout.classList.remove('map-visible');
+                resetResultsPanelSizes();
+                mapVisible = false;
+                viewMapButton.setAttribute('aria-expanded', 'false');
+                updateGeometryCellHints();
+                status.textContent = `Map unavailable: ${error?.message ?? String(error)}`;
+            } finally {
+                viewMapButton.disabled = geometryColumns.length === 0;
+            }
+        }
+
+        function updateGeometryCellHints() {
+            resultContent.querySelectorAll('[data-geometry-cell]').forEach(cell => {
+                if (mapVisible) {
+                    cell.title = 'Double-click to zoom to the feature';
+                } else {
+                    cell.removeAttribute('title');
+                }
+                cell.classList.toggle('geometry-zoomable', mapVisible);
+            });
+        }
+
+        function zoomToMapRow(rowId) {
+            const layer = mapFeatureLayers.get(rowId);
+            if (!mapVisible || !mapInstance || !layer) {
+                return;
+            }
+
+            const bounds = layer.getBounds?.();
+            if (bounds?.isValid()) {
+                mapInstance.fitBounds(bounds, { padding: [48, 48], maxZoom: 16 });
+            } else if (layer.getLatLng) {
+                mapInstance.setView(layer.getLatLng(), 16);
+            }
+        }
+
+        function flashZoomedRow(row) {
+            const geometryCell = row.querySelector('[data-geometry-cell]');
+            row.classList.remove('row-zoom-flash');
+            geometryCell?.classList.remove('geometry-cell-flash');
+            requestAnimationFrame(() => {
+                row.classList.add('row-zoom-flash');
+                geometryCell?.classList.add('geometry-cell-flash');
+            });
+        }
+
+        function toggleResultsExpanded() {
+            resultsExpanded = !resultsExpanded;
+            workspace.classList.toggle('results-expanded', resultsExpanded);
+            toggleResultsSizeLabel.textContent = resultsExpanded ? 'Restore SQL editor' : 'Expand results';
+            toggleResultsSizeButton.setAttribute('aria-expanded', String(resultsExpanded));
+            expandResultsIcon.hidden = resultsExpanded;
+            restoreResultsIcon.hidden = !resultsExpanded;
+            requestAnimationFrame(() => {
+                if (mapInstance) {
+                    mapInstance.invalidateSize({ pan: false });
+                }
+            });
+        }
+
+        executeButton.addEventListener('click', executeSql);
+        toggleResultsSizeButton.addEventListener('click', toggleResultsExpanded);
+        viewMapButton.addEventListener('click', toggleMapVisibility);
+        resultContent.addEventListener('click', event => {
+            const pageButton = event.target.closest('.result-page-button');
+            if (pageButton && !pageButton.disabled) {
+                resultPage += pageButton.dataset.pageAction === 'next' ? 1 : -1;
+                resultContent.innerHTML = createHtmlTable(queryResultData, geometryColumns);
+                return;
+            }
+            const sortButton = event.target.closest('.table-sort-button');
+            if (sortButton) {
+                sortResults(sortButton.dataset.sortColumn);
+            }
+        });
+        resultContent.addEventListener('dblclick', event => {
+            const row = event.target.closest('tr[data-row-id]');
+            if (row) {
+                event.preventDefault();
+                if (!mapVisible) {
+                    return;
+                }
+                flashZoomedRow(row);
+                zoomToMapRow(Number(row.dataset.rowId));
+            }
+        });
+        resultContent.addEventListener('mousedown', event => {
+            if (event.detail > 1 && event.target.closest('tr[data-row-id]')) {
+                event.preventDefault();
+            }
+        });
+        function escapeCsvField(value) {
+            const text = value === null || value === undefined ? '' : String(value);
+            return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        }
+
+        /** Export all query rows, not just the page currently rendered in the results table. */
+        function exportResultsToCsv() {
+            if (!queryResultData?.length) {
+                return;
+            }
+
+            const columns = Object.keys(queryResultData[0]);
+            const csvRows = [columns.map(escapeCsvField).join(',')];
+            for (const row of queryResultData) {
+                csvRows.push(columns.map(column => escapeCsvField(
+                    geometryColumns.includes(column) && row[column] !== null && row[column] !== undefined
+                        ? formatGeometryValue(row[column], column)
+                        : row[column]
+                )).join(','));
+            }
+            const csv = csvRows.join('\r\n');
+            const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const downloadLink = document.createElement('a');
+            downloadLink.href = url;
+            downloadLink.download = 'duckdb-results.csv';
+            document.body.append(downloadLink);
+            downloadLink.click();
+            downloadLink.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 0);
+        }
+
+        exportCsvButton.addEventListener('click', exportResultsToCsv);
+        const HTML_ESCAPES = {
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;',
+        };
+
+        // SQL result values are escaped before being interpolated into table and tooltip markup.
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
+        }
+
+        function sortResults(column) {
+            if (!queryResultData?.length) {
+                return;
+            }
+            if (sortColumn === column) {
+                sortDirection *= -1;
+            } else {
+                sortColumn = column;
+                sortDirection = 1;
+            }
+
+            queryResultData = [...queryResultData].sort((left, right) => {
+                const leftValue = left[column];
+                const rightValue = right[column];
+                if (leftValue === null || leftValue === undefined) {
+                    return rightValue === null || rightValue === undefined ? 0 : 1;
+                }
+                if (rightValue === null || rightValue === undefined) {
+                    return -1;
+                }
+                const leftText = geometryColumns.includes(column)
+                    ? formatGeometryValue(leftValue, column)
+                    : String(leftValue);
+                const rightText = geometryColumns.includes(column)
+                    ? formatGeometryValue(rightValue, column)
+                    : String(rightValue);
+                return leftText.localeCompare(rightText, undefined, { sensitivity: 'base', numeric: true }) *
+                    sortDirection;
+            });
+            resultPage = 0;
+            resultContent.innerHTML = createHtmlTable(queryResultData, geometryColumns);
+        }
+
+        /** Render one page while retaining the complete result set for map, sorting, and export. */
+        function createHtmlTable(data, geometryColumns = []) {
+            const columns = Object.keys(data[0]);
+            const pageCount = Math.ceil(data.length / RESULT_PAGE_SIZE);
+            resultPage = Math.min(resultPage, pageCount - 1);
+            const pageStart = resultPage * RESULT_PAGE_SIZE;
+            const pageEnd = Math.min(pageStart + RESULT_PAGE_SIZE, data.length);
+            const pageRows = data.slice(pageStart, pageEnd);
+            const rowSummary = pageCount > 1
+                ? `${(pageStart + 1).toLocaleString()}-${pageEnd.toLocaleString()} of ${data.length.toLocaleString()} rows`
+                : `${data.length.toLocaleString()} rows`;
+            const parts = [
+                `<div class="table-wrapper"><table><thead><tr>`,
+                columns.map(column => {
+                    const ariaSort = sortColumn === column
+                        ? (sortDirection === 1 ? 'ascending' : 'descending')
+                        : 'none';
+                    const indicator = sortColumn === column
+                        ? (sortDirection === 1 ? '▲' : '▼')
+                        : '↕';
+                    return `<th scope="col" aria-sort="${ariaSort}">` +
+                        `<button class="table-sort-button" type="button" data-sort-column="${escapeHtml(column)}">` +
+                        `${escapeHtml(column)}<span class="sort-indicator" aria-hidden="true">${indicator}</span>` +
+                        '</button></th>';
+                }).join(''),
+                `</tr></thead><tbody>`,
+            ];
+            for (const row of pageRows) {
+                const rowId = rowIdsByObject.get(row);
+                const rowAttributes = geometryColumns.length
+                    ? ` data-row-id="${rowId}"`
+                    : '';
+                parts.push(`<tr${rowAttributes}>`);
+
+                for (const col of columns) {
+                    const val = row[col];
+                    if (val === null || val === undefined) {
+                        parts.push('<td class="null">null</td>');
+                    } else {
+                        const isGeometry = geometryColumns.includes(col);
+                        const s = isGeometry ? formatGeometryValue(val, col) : String(val);
+                        const escaped = escapeHtml(s);
+                        const geometryCell = isGeometry
+                            ? ` data-geometry-cell${mapVisible ? ' class="geometry-zoomable"' : ''}`
+                            : '';
+                        const title = isGeometry
+                            ? (mapVisible ? ' title="Double-click to zoom to the feature"' : '')
+                            : ` title="${escaped}"`;
+                        parts.push(`<td${geometryCell}${title}>${escaped}</td>`);
+                    }
+                }
+                parts.push('</tr>');
+            }
+            parts.push('</tbody></table></div>');
+            parts.push(
+                `<div class="meta-bar">`,
+                `<span class="row-count">${rowSummary}</span>`,
+                `<span>${columns.length} columns</span>`
+            );
+            if (pageCount > 1) {
+                parts.push(
+                    `<nav class="result-pagination" aria-label="Result pages">`,
+                    `<button class="result-page-button" type="button" data-page-action="previous" ${resultPage === 0 ? 'disabled' : ''}>Previous</button>`,
+                    `<span>Page ${resultPage + 1} of ${pageCount}</span>`,
+                    `<button class="result-page-button" type="button" data-page-action="next" ${resultPage === pageCount - 1 ? 'disabled' : ''}>Next</button>`,
+                    `</nav>`
+                );
+            }
+            parts.push(`</div>`);
+
+            return parts.join('');
+        }
+
+        /** Fetch the editable starter query relative to this HTML page and reject missing/empty files. */
+        async function loadInitialSql() {
+            const response = await fetch(new URL('./initial-query.sql', import.meta.url));
+            if (!response.ok) {
+                throw new Error(`Failed to load initial SQL (${response.status} ${response.statusText}).`);
+            }
+
+            const sql = (await response.text()).trim();
+            if (!sql) {
+                throw new Error('The initial SQL file is empty.');
+            }
+            return sql;
+        }
+
+        (async () => {
+            let worker_url;
+            let worker;
+            let db;
+            try {
+                sqlEditor.setValue(await loadInitialSql());
+
+                // Select a bundle based on browser checks
+
+                const JSDELIVR_BUNDLES = duckdb.getJsDelivrBundles();
+                const bundle = await duckdb.selectBundle(JSDELIVR_BUNDLES);
+
+                console.log("crossOriginIsolated:", self.crossOriginIsolated);
+                console.log("Bundle selected:", bundle);
+
+                worker_url = URL.createObjectURL(
+                    new Blob([`importScripts("${bundle.mainWorker}");`], { type: "text/javascript" })
+                );
+
+                // Instantiate the asynchronous version of DuckDB-wasm
+
+                worker = new Worker(worker_url);
+                const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
+                db = new duckdb.AsyncDuckDB(logger, worker);
+                await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+                URL.revokeObjectURL(worker_url);
+                worker_url = undefined;
+
+                await db.open({
+                    path: ':memory:',
+                    accessMode: duckdb.DuckDBAccessMode.READ_WRITE,
+                    allowUnsignedExtensions: true,
+                });
+
+                conn = await db.connect();
+
+                // Show DuckDB version in badge
+
+                const ver = await conn.query("SELECT * FROM pragma_version()");
+                const version = ver.toArray();
+                versionBadge.textContent = JSON.stringify(version);
+                console.log("DuckDB version:", JSON.stringify(version));
+                sqlEditorInput.disabled = false;
+                sqlEditor.setOption('readOnly', false);
+                executeButton.disabled = false;
+                clearStatus();
+                sqlEditor.focus();
+            }
+            catch (err) {
+                console.error("Error initializing DuckDB:", err);
+                showError(err);
+                if (conn) {
+                    try {
+                        await conn.close();
+                    }
+                    catch (err) {
+                        console.error("Failed to close DuckDB connection:", err);
+                    }
+                }
+                if (db) {
+                    try {
+                        await db.terminate();
+                    }
+                    catch (err) {
+                        console.error("Failed to terminate DuckDB:", err);
+                    }
+                } else if (worker) {
+                    worker.terminate();
+                }
+            }
+            finally {
+                if (worker_url) {
+                    URL.revokeObjectURL(worker_url);
+                }
+            }
+        })();
+    </script>
+</body>
+
+</html>
